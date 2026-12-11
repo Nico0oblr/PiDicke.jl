@@ -1,8 +1,6 @@
 using PIDicke
 using Random
 
-const Active = PIDicke.Experimental
-
 model = DickeModel(
     20;
     collective_decay = 1.0,
@@ -19,7 +17,7 @@ samples = ergodic_population_samples(
     rng = Xoshiro(1234),
 )
 
-result = Active.active_region_steady_state(
+result = active_region_steady_state(
     model,
     samples;
     padding = 2,
@@ -31,3 +29,4 @@ println("active basis size: ", length(result.basis))
 println("normalization: ", result.diagnostics.normalization)
 println("stationary residual (L1): ", result.diagnostics.residual_l1)
 println("mean omitted outgoing rate: ", result.diagnostics.mean_leakage)
+println("seed susceptibility: ", seed_susceptibility(model, result))

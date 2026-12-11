@@ -18,7 +18,7 @@ include("Coherences.jl")
 include("FullMaster.jl")
 include("Cavity.jl")
 include("Spectra.jl")
-include("Experimental.jl")
+include("ActiveRegion.jl")
 
 export AbstractDickeRepresentation,
        TrajectoryRepresentation,
@@ -56,6 +56,10 @@ export run_population_trajectory,
        population_steady_state,
        solve_populations
 
+export padded_sample_basis, active_population_generator, population_from_samples,
+       steady_by_implicit_euler, stationary_diagnostics, active_region_steady_state,
+       seed_susceptibility
+
 export first_order_coherence_basis,
        first_order_coherence_generator,
        coherence_initial_state,
@@ -78,5 +82,14 @@ export build_dicke_operator,
 export cavity_system, cavity_liouvillian
 
 export spectrum_from_correlator, spectrum_even_fft, spectrum_fwhm
+
+# Compatibility for notebooks that used the original active-region namespace.
+module Experimental
+using ..PIDicke: padded_sample_basis, active_population_generator, population_from_samples,
+                 steady_by_implicit_euler, stationary_diagnostics, active_region_steady_state,
+                 seed_susceptibility
+export padded_sample_basis, active_population_generator, population_from_samples,
+       steady_by_implicit_euler, stationary_diagnostics, active_region_steady_state
+end
 
 end

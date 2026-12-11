@@ -1,41 +1,9 @@
 """
-Experimental algorithms whose numerical behavior is useful but whose public
-interface is not yet stable.
-
-Access these functions through `PIDicke.Experimental`; they are deliberately
-not exported by the top-level `PIDicke` module.
-"""
-module Experimental
-
-using LinearAlgebra
-using SparseArrays
-
-using ..PIDicke: DickeModel,
-                 ErgodicDickeSamples,
-                 PopulationEventBuffer,
-                 PopulationState,
-                 _build_population_events!,
-                 _require_even_N,
-                 PopulationRepresentation
-
-export padded_sample_basis,
-       active_population_generator,
-       population_from_samples,
-       steady_by_implicit_euler,
-       stationary_diagnostics,
-       active_region_steady_state
-
-"""
     padded_sample_basis(model, samples; padding)
     padded_sample_basis(model, S_samples, M_samples; padding)
 
-Construct the active population basis used in the working notebook
-implementation. The sample extrema define a rectangle in `(S,M)`, the same
-integer `padding` is added on every side, and the result is intersected with
-the physical Dicke triangle `0 <= S <= N/2`, `|M| <= S`.
-
-This is intentionally an extrema-based rectangle, not an outgoing-transition
-shell construction.
+Pad the extrema of the sampled `(S,M)` values by `padding` on all sides and
+intersect the resulting rectangle with the physical Dicke triangle.
 """
 function padded_sample_basis(
     model::DickeModel,
@@ -100,40 +68,7 @@ function active_population_generator(
         throw(ArgumentError("active basis contains a state outside the Dicke triangle"))
 
     indices = Dict(state => index for (index, state) in enumerate(basis))
-    rows, columns, values = Int[], Int[], Float64[]
-    leakage = zeros(Float64, length(basis))
-    buffer = PopulationEventBuffer()
-
-    for (source_index, (S, M)) in enumerate(basis)
-        state = PopulationState(S, M, 0.0)
-        _build_population_events!(buffer, model, state)
-        internal_rate = 0.0
-        total_rate = 0.0
-
-        for event_index in 1:buffer.n
-            rate = buffer.rates[event_index]
-            target = (S + buffer.dS[event_index], M + buffer.dM[event_index])
-            total_rate += rate
-            if haskey(indices, target)
-                push!(rows, indices[target])
-                push!(columns, source_index)
-                push!(values, rate)
-                internal_rate += rate
-            else
-                leakage[source_index] += rate
-            end
-        end
-
-        diagonal_rate = close_boundary ? internal_rate : total_rate
-        if diagonal_rate > 0
-            push!(rows, source_index)
-            push!(columns, source_index)
-            push!(values, -diagonal_rate)
-        end
-    end
-
-    generator = sparse(rows, columns, values, length(basis), length(basis))
-    dropzeros!(generator)
+    generator, leakage = _population_generator(model, basis, indices, close_boundary)
     return (; basis, indices, generator, leakage, close_boundary)
 end
 
@@ -214,9 +149,8 @@ end
 """
     active_region_steady_state(model, samples; padding, dt=1e3, nsteps=5)
 
-Run the notebook active-region pipeline: construct the padded sample rectangle,
-close its population boundary, initialize it with the sample histogram, and
-apply the implicit-Euler stationary iteration.
+Estimate the stationary populations on the padded sample rectangle with a closed
+boundary. The implicit-Euler iteration starts from the sample histogram.
 """
 function active_region_steady_state(
     model::DickeModel,
@@ -246,4 +180,29 @@ function active_region_steady_state(
     return merge(restricted, (; initial, steady, diagnostics, samples))
 end
 
+"""
+    seed_susceptibility(model, region; close_boundary=region.close_boundary)
+
+Static per-atom slope of Im⟨S⁻⟩ for a real seed Ω(S⁺+S⁻). Pass the result
+of `active_region_steady_state`. Extend its stationary populations by zero
+and retain each physical first coherence touching an occupied basis label.
+Closing the boundary removes only omitted coherence transfer from the loss.
+Increase the population padding to check convergence.
+"""
+function seed_susceptibility(model::DickeModel, region; close_boundary::Bool = region.close_boundary)
+    # [S⁻,ρ] touches both neighbours of every retained population.
+    states = Tuple{Int,Int}[]
+    for (S, M) in region.basis
+        M > -S && push!(states, (S, M))
+        M < S && !haskey(region.indices, (S, M+1)) && push!(states, (S, M+1))
+    end
+    isempty(states) && return 0.0
+    _, _, generator = _coherence_generator(model, states, Float64, close_boundary)
+    function population(S, M)
+        i = get(region.indices, (S, M), 0)
+        return iszero(i) ? 0.0 : region.steady[i]
+    end
+    readout = [A_JM_minus(S, M) for (S, M) in states]
+    source = [r * (population(S, M) - population(S, M-1)) for (r, (S, M)) in zip(readout, states)]
+    return -dot(readout, generator \ source) / model.N
 end

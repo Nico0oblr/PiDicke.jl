@@ -8,31 +8,34 @@ function population_generator(model::DickeModel)
     _require_even_N(model, PopulationRepresentation())
     states = dicke_triangle(model)
     indices = Dict(state => i for (i, state) in enumerate(states))
-    rows, columns, values = Int[], Int[], Float64[]
-    buffer = PopulationEventBuffer()
+    generator, _ = _population_generator(model, states, indices, false)
+    return states, indices, generator
+end
 
-    for (source_index, (S, M)) in enumerate(states)
-        state = PopulationState(S, M, 0.0)
-        _build_population_events!(buffer, model, state)
-        total_rate = 0.0
+function _population_generator(model, states, indices, close_boundary)
+    rows, columns, values = Int[], Int[], Float64[]
+    leakage = zeros(length(states))
+    buffer = PopulationEventBuffer()
+    for (j, (S, M)) in enumerate(states)
+        _build_population_events!(buffer, model, PopulationState(S, M, 0.0))
+        loss = 0.0
         for k in 1:buffer.n
-            target = (S + buffer.dS[k], M + buffer.dM[k])
             rate = buffer.rates[k]
-            push!(rows, indices[target])
-            push!(columns, source_index)
-            push!(values, rate)
-            total_rate += rate
+            i = get(indices, (S + buffer.dS[k], M + buffer.dM[k]), 0)
+            if iszero(i)
+                leakage[j] += rate
+                close_boundary && continue
+            else
+                push!(rows, i); push!(columns, j); push!(values, rate)
+            end
+            loss += rate
         end
-        if total_rate > 0
-            push!(rows, source_index)
-            push!(columns, source_index)
-            push!(values, -total_rate)
+        if loss > 0
+            push!(rows, j); push!(columns, j); push!(values, -loss)
         end
     end
-
     generator = sparse(rows, columns, values, length(states), length(states))
-    dropzeros!(generator)
-    return states, indices, generator
+    return generator, leakage
 end
 
 function population_initial_state(indices::AbstractDict, state::Tuple)
@@ -54,6 +57,21 @@ function population_steady_state(generator::AbstractMatrix)
     rhs = zeros(eltype(matrix), size(matrix, 1))
     rhs[end] = 1
     return matrix \ rhs
+end
+
+# Represent normalization by sums over short blocks. A single dense constraint
+# row creates substantial fill-in in sparse LU, even for a sparse generator.
+function population_steady_state(generator::SparseMatrixCSC{T}) where {T<:Union{Float64,ComplexF64}}
+    n = LinearAlgebra.checksquare(generator)
+    block = 32
+    groups = cld(n, block)
+    sums = sparse(cld.(1:n, block), 1:n, ones(T, n), groups, n)
+    system = [generator[1:end-1, :] spzeros(T, n-1, groups);
+              sums -sparse(T(1)*I, groups, groups);
+              spzeros(T, 1, n) sparse(ones(T, 1, groups))]
+    rhs = zeros(T, n + groups)
+    rhs[end] = 1
+    return (system \ rhs)[1:n]
 end
 
 population_steady_state(model::DickeModel) = population_steady_state(last(population_generator(model)))

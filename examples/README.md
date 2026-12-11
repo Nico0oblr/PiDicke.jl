@@ -27,6 +27,7 @@ These use only a single current `(S,M)` label per trajectory.
 - `population_steady_state.jl` — direct stationary distribution and moments.
 - `population_vs_trajectories.jl` — deterministic evolution compared with a
   Gillespie ensemble using the same model.
+- `active_region_steady_state.jl` — use ergodic samples to compute the active-basis stationary populations and their resonant seed susceptibility.
 
 ## 3. First-order coherence band
 
@@ -51,15 +52,6 @@ These use only a single current `(S,M)` label per trajectory.
 - `cavity.jl` — construct the combined basis and explicit Liouvillian.
 - `cavity_time_evolution.jl` — evolve a pumped spin ensemble coupled to a
   lossy cavity and evaluate photon/spin observables.
-
-## Experimental: active population region
-
-- `experimental/active_region_steady_state.jl` — prepare ergodic population
-  samples, construct their padded rectangular region inside the Dicke triangle,
-  and find its closed-boundary steady state with implicit-Euler iteration.
-
-The experimental API is accessed as `PIDicke.Experimental` and is not part of
-the top-level exported interface.
 
 ## Validation examples
 

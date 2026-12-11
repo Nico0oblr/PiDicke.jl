@@ -75,29 +75,28 @@ end
 """Construct the sparse generator for `|S,M-1><S,M|` coherences."""
 function first_order_coherence_generator(model::DickeModel)
     states = first_order_coherence_basis(model)
-    indices = Dict(state => i for (i, state) in enumerate(states))
-    entries = DefaultDict{Tuple{Int,Int},ComplexF64}(0.0)
+    return _coherence_generator(model, states, ComplexF64, false)
+end
 
-    for (source_index, (S, M)) in enumerate(states)
-        total_loss = 0.0
-        for (dS, dM, internal, loss) in _coherence_branches(model, S, M)
-            total_loss += loss
-            if internal > 0
-                target = (S + dS, M + dM)
-                entries[(indices[target], source_index)] += internal
+function _coherence_generator(model, states, ::Type{T}, close_boundary) where T
+    indices = Dict(state => i for (i, state) in enumerate(states))
+    rows, columns, values = Int[], Int[], T[]
+    for (j, (S, M)) in enumerate(states)
+        loss = 0.0
+        for (dS, dM, transfer, decay) in _coherence_branches(model, S, M)
+            loss += decay
+            iszero(transfer) && continue
+            i = get(indices, (S + dS, M + dM), 0)
+            if !iszero(i)
+                push!(rows, i); push!(columns, j); push!(values, transfer)
+            elseif close_boundary
+                loss -= transfer
             end
         end
-        entries[(source_index, source_index)] -= total_loss
-    end
-
-    rows, columns, values = Int[], Int[], ComplexF64[]
-    for ((row, column), value) in entries
-        value == 0 && continue
-        push!(rows, row)
-        push!(columns, column)
-        push!(values, value)
+        push!(rows, j); push!(columns, j); push!(values, -loss)
     end
     generator = sparse(rows, columns, values, length(states), length(states))
+    dropzeros!(generator)
     return states, indices, generator
 end
 
@@ -125,7 +124,11 @@ function solve_first_order_coherences(
     solver = Tsit5(),
     kwargs...,
 )
-    states, indices, generator = first_order_coherence_generator(model)
+    return _solve_first_order_coherences(first_order_coherence_generator(model), initial, times, solver; kwargs...)
+end
+
+function _solve_first_order_coherences(sector, initial, times, solver; kwargs...)
+    states, indices, generator = sector
     length(initial) == length(states) || throw(DimensionMismatch("initial coherence vector has the wrong length"))
     rhs! = (du, u, _, _) -> mul!(du, generator, u)
     problem = ODEProblem(rhs!, ComplexF64.(initial), (first(times), last(times)))
@@ -141,11 +144,10 @@ function first_order_correlation(
     solver = Tsit5(),
     kwargs...,
 )
-    population_states, _, _ = population_generator(model)
-    coherence_states, coherence_indices, _ = first_order_coherence_generator(model)
-    initial = coherence_initial_state(population_states, populations, coherence_indices)
-    result = solve_first_order_coherences(model, initial, times; solver, kwargs...)
-    readout = coherence_readout_vector(coherence_states)
+    sector = first_order_coherence_generator(model)
+    initial = coherence_initial_state(dicke_triangle(model), populations, sector[2])
+    result = _solve_first_order_coherences(sector, initial, times, solver; kwargs...)
+    readout = coherence_readout_vector(result.states)
     correlation = [dot(readout, state) for state in result.solution.u]
     return merge(result, (; correlation, initial))
 end

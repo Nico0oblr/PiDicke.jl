@@ -144,8 +144,7 @@ using Test
         @test isapprox(spectrum_fwhm(frequencies, spectrum), 1.0; rtol = 0.05)
     end
 
-    @testset "experimental padded active region" begin
-        Active = PIDicke.Experimental
+    @testset "padded active region" begin
         model = DickeModel(
             6;
             collective_decay = 1.0,
@@ -154,17 +153,22 @@ using Test
             local_dephasing = 0.05,
         )
 
+        for f in (padded_sample_basis, active_population_generator, population_from_samples,
+                  steady_by_implicit_euler, stationary_diagnostics, active_region_steady_state, seed_susceptibility)
+            @test getproperty(PIDicke.Experimental, nameof(f)) === f
+        end
+
         samples = ErgodicDickeSamples(
             [2, 3, 2],
             [-1, 1, 0],
             [1.0, 2.0, 3.0],
         )
-        active_basis = Active.padded_sample_basis(model, samples; padding = 1)
+        active_basis = padded_sample_basis(model, samples; padding = 1)
         @test first(active_basis) == (1, -1)
         @test last(active_basis) == (3, 2)
         @test all(((S, M),) -> 1 <= S <= 3 && -2 <= M <= 2 && abs(M) <= S, active_basis)
 
-        restricted = Active.active_population_generator(model, active_basis)
+        restricted = active_population_generator(model, active_basis)
         @test maximum(abs, vec(sum(restricted.generator; dims = 1))) < 1e-12
         @test any(restricted.leakage .> 0)
 
@@ -174,7 +178,7 @@ using Test
             last.(states),
             zeros(length(states)),
         )
-        full_result = Active.active_region_steady_state(
+        full_result = active_region_steady_state(
             model,
             full_samples;
             padding = 0,
@@ -191,6 +195,32 @@ using Test
             population_steady_state(generator);
             atol = 1e-8,
         )
+    end
+
+    @testset "sparse stationary populations and active seed response" begin
+        model = DickeModel(16; collective_decay=0.1, local_pump=0.8, local_decay=0.15, local_dephasing=0.07)
+        basis, indices, G = population_generator(model)
+        p = population_steady_state(G)
+        @test p ≈ population_steady_state(Matrix(G))
+        band, labels, A = first_order_coherence_generator(model)
+        r = real.(coherence_readout_vector(band))
+        b = [v * (p[indices[(S,M)]] - p[indices[(S,M-1)]]) for (v, (S,M)) in zip(r, band)]
+        exact = -real(dot(r, A \ b)) / model.N
+        region = (; basis, indices, steady=p, close_boundary=true)
+        @test seed_susceptibility(model, region) ≈ exact
+
+        subset = band[2:2:end]
+        kept = [labels[state] for state in subset]
+        open = A[kept, kept]
+        missed = vec(real.(sum(A[:, kept]; dims=1) - sum(open; dims=1)))
+        @test last(PIDicke._coherence_generator(model, subset, Float64, false)) ≈ open
+        @test last(PIDicke._coherence_generator(model, subset, Float64, true)) ≈ open + Diagonal(missed)
+        for (rate, M, sign) in ((:local_decay, -8, -1), (:local_pump, 8, 1))
+            independent = DickeModel(16; (rate => 1.0,)...)
+            single = (; basis=[(8,M)], indices=Dict((8,M)=>1), steady=[1.0], close_boundary=true)
+            @test population_steady_state(independent)[indices[(8,M)]] ≈ 1
+            @test seed_susceptibility(independent, single) ≈ 2sign
+        end
     end
 
     include("validation.jl")

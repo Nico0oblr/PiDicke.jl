@@ -145,18 +145,11 @@ The stages remain independently accessible through
 `ergodic_population_samples` and
 `simulate_first_order_correlation_from_samples`.
 
-## Experimental active population region
+## Active-basis steady state and seed susceptibility
 
-The large-`N` active-region steady-state calculation is available under the
-explicitly experimental namespace `PIDicke.Experimental`. Its region shape is
-the implementation that worked in `ActiveSpacePlots.ipynb`: the extrema of the
-ergodic samples define a rectangle in `(S,M)`, the same padding is added on all
-sides, and that rectangle is intersected with the Dicke triangle. It does not
-use outgoing-transition shells.
+For large ensembles, `padded_sample_basis` takes the smallest rectangle containing the sampled `(S,M)` values, expands it by `padding` on all sides, and intersects it with the Dicke triangle.
 
 ```julia
-const Active = PIDicke.Experimental
-
 samples = ergodic_population_samples(
     model,
     10_000;
@@ -165,7 +158,7 @@ samples = ergodic_population_samples(
     rng,
 )
 
-result = Active.active_region_steady_state(
+result = active_region_steady_state(
     model,
     samples;
     padding = 50,
@@ -179,8 +172,9 @@ sample histogram, and the steady state is approached through repeated implicit
 Euler steps. Inspect `result.diagnostics.mean_leakage` when deciding whether
 the padding is large enough. `dt` uses the model's time units: the notebooks
 used `1e3` when the reference decay rate was one and `1e3 / Γ` when rates
-were expressed using an explicit `Γ`. This API is intentionally not exported
-from the top-level module while the region geometry is still being developed.
+were expressed using an explicit `Γ`.
+
+For a resonant seed Ω(S⁺ + S⁻), `seed_susceptibility(model, result)` returns the zero-drive slope of Im⟨S⁻⟩/N. This uses the same stationary populations and one sparse solve on the associated first-coherence band. Increase `padding` to check convergence of the slope.
 
 ## Full density matrix
 
@@ -242,7 +236,7 @@ modified by a downstream project.
 - Full operators: `SpinMax/FullPerm.jl`
 - Cavity construction: `LasingQuantumOpticsImplementation.ipynb`
 - Spectral utilities: `SuperradiantLasing/Spectrum.jl`
-- Experimental active region and implicit-Euler iteration:
+- Active region and implicit-Euler iteration:
   `ActiveSpacePlots.ipynb` and `SteadyState.jl`
 
 Plotting and mean-field comparisons remain outside the core package.
